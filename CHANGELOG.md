@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Maintenance release
+
 ## 0.2.0
 
 - Added `Tweenies`, `TextRedux`, `Emitter`, `Animations` and `Colors` for Roblox, plus `Easing`, `Maths` and `Strings`

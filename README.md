@@ -26,7 +26,7 @@ A utility library for Roblox projects. It bundles the small pieces most games en
 
 ```toml
 [dependencies]
-Laundry = "mintyworks/laundry@0.2.0"
+Laundry = "mintyworks/laundry@0.2.1"
 ```
 
 Or point Rojo at `src`, or build a model file with `rojo build -o laundry.rbxm`.

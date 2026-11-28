@@ -4,7 +4,7 @@ Laundry is a single package. Install it with Wally or point Rojo at `src`.
 
 ```toml
 [dependencies]
-Laundry = "mintyworks/laundry@0.2.0"
+Laundry = "mintyworks/laundry@0.2.1"
 ```
 
 ```luau
