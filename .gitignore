@@ -1,0 +1,13 @@
+.DS_Store
+
+# Moonwave docs
+build
+
+# Rojo
+sourcemap.json
+build.rbxl
+build.rbxl.lock
+
+laundry.rbxm
+
+globalTypes.d.luau
