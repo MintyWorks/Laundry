@@ -22,6 +22,15 @@ A utility library for Roblox projects. It bundles the small pieces most games en
 - `Colors`: Oklab `Lerp`, `Lighten`, `Darken` and `ColorSequence` sampling
 - Written in strict Luau
 
+## Install
+
+```toml
+[dependencies]
+Laundry = "mintyworks/laundry@0.2.0"
+```
+
+Or point Rojo at `src`, or build a model file with `rojo build -o laundry.rbxm`.
+
 ## Example
 
 ```luau
