@@ -27,7 +27,7 @@ A utility library for Roblox projects. It bundles the small pieces most games en
 
 ```toml
 [dependencies]
-Laundry = "mintyworks/laundry@0.3.0"
+Laundry = "mintyworks/laundry@0.3.1"
 ```
 
 Check Releases for rbxm build
