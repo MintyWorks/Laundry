@@ -15,6 +15,7 @@ PAGES = [
     ("promise", os.path.join(DOCS, "promise.md"), "Promise"),
     ("utilities", os.path.join(DOCS, "utilities.md"), "Utilities"),
     ("roblox", os.path.join(DOCS, "roblox.md"), "Roblox helpers"),
+    ("ureact", os.path.join(DOCS, "ureact.md"), "UReact"),
 ]
 
 REPO = os.environ.get("LAUNDRY_REPO", "https://github.com/MintyWorks/Laundry")

@@ -1,6 +1,6 @@
 # Laundry
 
-A utility library for Roblox projects. It bundles the small pieces most games end up rewriting: a cleaner, promises, signals, reactive state, timing helpers, tweens, text and particles, plus Roblox specific helpers for players, tags, instances and animations.
+A utility library for Roblox projects. It bundles the small pieces most games end up rewriting: a cleaner, promises, signals, reactive state, timing helpers, tweens, text and particles, UReact for reactive UI, plus Roblox specific helpers for players, tags, instances and animations.
 
 ## Features
 
@@ -20,16 +20,17 @@ A utility library for Roblox projects. It bundles the small pieces most games en
 - `Emitter`: pooled part and `ParticleEmitter` bursts with spread, gravity, spin, scale and color over lifetime
 - `Animations`: named animation tracks with groups, fading, preloading and marker callbacks
 - `Colors`: Oklab `Lerp`, `Lighten`, `Darken` and `ColorSequence` sampling
+- `UReact`: a reactive UI library. Callable values that track themselves, scopes that are hampers, `New` with events, children and special keys, `Show`, `Switch`, `For`, `Map`, springs, tweens and per character text, all built on the rest of Laundry
 - Written in strict Luau
 
 ## Install
 
 ```toml
 [dependencies]
-Laundry = "mintyworks/laundry@0.2.1"
+Laundry = "mintyworks/laundry@0.3.0"
 ```
 
-Or point Rojo at `src`, or build a model file with `rojo build -o laundry.rbxm`.
+Check Releases for rbxm build
 
 ## Example
 
@@ -55,7 +56,7 @@ end, 3, 1):Then(function(data)
 end):Catch(warn)
 ```
 
-Docs: [getting started](docs/getting-started.md), [hamper](docs/hamper.md), [promise](docs/promise.md), [utilities](docs/utilities.md) and [roblox helpers](docs/roblox.md).
+Docs: [getting started](docs/getting-started.md), [hamper](docs/hamper.md), [promise](docs/promise.md), [utilities](docs/utilities.md), [roblox helpers](docs/roblox.md) and [UReact](docs/ureact.md).
 
 ## License
 
