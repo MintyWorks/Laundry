@@ -16,27 +16,18 @@ export type Action = Build.Action
 export type ShowOptions = Dynamic.ShowOptions
 export type ForOptions = Dynamic.ForOptions
 export type Props = { [any]: any }
-export type Scope = any
 
-type Extras = { { [string]: any } }
+-- a scope is a hamper that can also run things on its behalf
+export type Scope = Hamper.Hamper & {
+	Run: (self: any, fn: (...any) -> ...any, ...any) -> ...any,
+	Inner: (self: any) -> any,
+}
 
 const scopeMethods: { [string]: any } = {}
 
 const scopeMeta = {
 	__index = scopeMethods,
 }
-
-const function applyExtras(scope: any, extras: Extras)
-	for _, methods in extras do
-		for name, fn in methods do
-			if scopeMethods[name] ~= nil then
-				error(`{name} is already a scope method, pick another name`, 4)
-			end
-
-			rawset(scope, name, fn)
-		end
-	end
-end
 
 -- a scope can do everything a hamper can
 for name, fn in Hamper :: any do
@@ -52,100 +43,78 @@ function scopeMethods.Run(self: any, fn: (...any) -> ...any, ...: any): ...any
 	return Reactive.within(self, fn, ...)
 end
 
-function UReact.Scope(...: { [string]: any }): Scope
-	const scope = Hamper.New()
-	const extras: Extras = { ... }
-
-	setmetatable(scope :: any, scopeMeta)
-	rawset(scope :: any, "_extras", extras)
-	applyExtras(scope, extras)
-
-	return scope
-end
-
--- a new scope with the same extra methods, which is independent of this one
-function scopeMethods.Derive(self: any): Scope
-	return UReact.Scope(table.unpack(rawget(self, "_extras") or {}))
-end
-
--- like Derive but dies with the scope it came from
-function scopeMethods.Inner(self: any): Scope
-	const kid = scopeMethods.Derive(self)
+-- a new scope that is destroyed together with this one
+function scopeMethods.Inner(self: any): any
+	const kid = UReact.Scope()
 	self:Add(kid, "Destroy")
 	return kid
 end
 
-function scopeMethods.Value(self: any, initial: any, equals: any?): any
-	return Reactive.within(self, Reactive.source, initial, equals)
+function UReact.Scope(): Scope
+	const scope = Hamper.New()
+	setmetatable(scope :: any, scopeMeta)
+	return scope :: any
 end
 
-function scopeMethods.Computed(self: any, fn: any, equals: any?): any
-	return Reactive.within(self, Reactive.computed, fn, equals)
+-- runs a component in a new scope, parents what it returns, and gives the scope back
+function UReact.Mount(component: () -> any, target: Instance?): Scope
+	const scope = UReact.Scope()
+
+	Reactive.within(scope, function()
+		const result = component()
+
+		if target then
+			Build.attach(target, result)
+		end
+	end)
+
+	return scope
 end
 
-function scopeMethods.Effect(self: any, fn: any): any
-	return Reactive.within(self, Reactive.effect, fn)
-end
+-- connects and disconnects with whatever is running
+function UReact.On(signal: any, callback: (...any) -> ()): any
+	const conn = signal:Connect(callback)
 
-function scopeMethods.Observe(self: any, target: any, callback: any, immediate: boolean?): any
-	return Reactive.within(self, Reactive.observe, target, callback, immediate)
-end
-
-function scopeMethods.Map(self: any, input: any, process: any, destroy: any?): any
-	return Reactive.within(self, Dynamic.map, input, process, destroy)
-end
-
-function scopeMethods.MapPairs(self: any, input: any, process: any, destroy: any?): any
-	return Reactive.within(self, Dynamic.mapPairs, input, process, destroy)
-end
-
-function scopeMethods.Tween(self: any, goal: any, options: any?): any
-	return Reactive.within(self, Animate.tween, goal, options)
-end
-
-function scopeMethods.Spring(self: any, goal: any, speed: any?, damping: any?): (any, any)
-	return Reactive.within(self, Animate.spring, goal, speed, damping)
-end
-
-function scopeMethods.Show(self: any, condition: any, component: any, options: ShowOptions?): any
-	return Reactive.within(self, Dynamic.show, condition, component, options)
-end
-
-function scopeMethods.Switch(self: any, source: any): (map: { [any]: any }, options: ShowOptions?) -> any
-	const pick = Dynamic.switch(source)
-
-	return function(map, options)
-		return Reactive.within(self, pick, map, options)
+	if Reactive.hasOwner() then
+		Reactive.cleanup(conn)
 	end
+
+	return conn
 end
 
-function scopeMethods.For(self: any, source: any, builder: any, options: ForOptions?): any
-	return Reactive.within(self, Dynamic.forEach, source, builder, options)
-end
+function UReact.After(seconds: number, callback: () -> ()): thread
+	const owner = Reactive.currentOwner()
 
-function scopeMethods.New(self: any, class: string | Instance): (props: Props) -> any
-	const make = Build.create(class)
-
-	return function(props)
-		return Reactive.within(self, make, props)
+	if owner then
+		return owner:Delay(seconds, callback)
 	end
+
+	return task.delay(seconds, callback)
 end
 
-function scopeMethods.Hydrate(self: any, instance: Instance): (props: Props) -> any
-	const make = Build.hydrate(instance)
+function UReact.Every(seconds: number, callback: () -> ()): thread
+	const function loop()
+		while true do
+			task.wait(seconds)
 
-	return function(props)
-		return Reactive.within(self, make, props)
+			const ok, err = pcall(callback :: any)
+
+			if not ok then
+				warn(err)
+			end
+		end
 	end
-end
 
-function scopeMethods.Text(self: any, props: Props): any
-	return Reactive.within(self, Text.create, props)
+	const owner = Reactive.currentOwner()
+
+	if owner then
+		return owner:Spawn(loop)
+	end
+
+	return task.spawn(loop)
 end
 
 return {
-	Scope = UReact.Scope,
-
 	Value = Reactive.source,
 	Computed = Reactive.computed,
 	Effect = Reactive.effect,
@@ -154,14 +123,19 @@ return {
 	Untrack = Reactive.untrack,
 	Peek = Reactive.peek,
 	Read = Reactive.read,
+	IsReadable = Reactive.isReadable,
+
+	Scope = UReact.Scope,
+	Mount = UReact.Mount,
 	Cleanup = Reactive.cleanup,
 	Context = Reactive.context,
-	Root = Reactive.root,
-	IsReadable = Reactive.isReadable,
+	On = UReact.On,
+	After = UReact.After,
+	Every = UReact.Every,
+	Stats = Reactive.stats,
 
 	New = Build.create,
 	Hydrate = Build.hydrate,
-	Mount = Build.mount,
 	Text = Text.create,
 	Action = Build.action,
 	Changed = Build.changed,

@@ -5,7 +5,8 @@ const Reactive = require("./Reactive")
 
 type Ctx = {
 	instance: Instance,
-	bind: () -> Hamper.Hamper,
+	own: Hamper.Hamper?,
+	hamper: Hamper.Hamper?,
 }
 
 type Apply = (ctx: Ctx, value: any) -> ()
@@ -55,34 +56,33 @@ const function isEvent(instance: Instance, name: string): boolean
 	return known
 end
 
--- each instance gets one hamper for its bindings, made on first use
 const function makeCtx(instance: Instance, own: Hamper.Hamper?): Ctx
-	local hamper: Hamper.Hamper? = nil
+	return { instance = instance, own = own, hamper = nil }
+end
 
-	return {
-		instance = instance,
-		bind = function()
-			if hamper then
-				return hamper
-			end
+-- each instance gets one hamper for its bindings, made the first time it needs one
+const function bindOf(ctx: Ctx): Hamper.Hamper
+	const known = ctx.hamper
 
-			const made = Hamper.New()
-			hamper = made
-			made:LinkToInstance(instance)
+	if known then
+		return known
+	end
 
-			if own then
-				own:Add(made, "Destroy")
-			end
+	const made = Hamper.New()
+	ctx.hamper = made
+	made:LinkToInstance(ctx.instance)
 
-			return made
-		end,
-	}
+	if ctx.own then
+		ctx.own:Add(made, "Destroy")
+	end
+
+	return made
 end
 
 const function bindProp(ctx: Ctx, name: string, source: any)
 	const instance = ctx.instance :: any
 
-	Reactive.within(ctx.bind(), Reactive.effect, function()
+	Reactive.within(bindOf(ctx), Reactive.effect, function()
 		instance[name] = Reactive.read(source)
 	end)
 end
@@ -108,7 +108,7 @@ local addChildren: (ctx: Ctx, value: any, collect: { [any]: boolean }?) -> ()
 const function dynamicChildren(ctx: Ctx, source: any)
 	local previous: { [any]: boolean } = {}
 
-	Reactive.within(ctx.bind(), Reactive.effect, function()
+	Reactive.within(bindOf(ctx), Reactive.effect, function()
 		const result = Reactive.read(source)
 		const current: { [any]: boolean } = {}
 
@@ -240,16 +240,9 @@ function Build.hydrate(instance: Instance): (props: { [any]: any }) -> any
 	end
 end
 
-function Build.mount(component: () -> any, target: Instance?): () -> ()
-	const destroy = Reactive.root(function()
-		const result = component()
-
-		if target then
-			addChildren(makeCtx(target, Reactive.currentOwner()), result)
-		end
-	end)
-
-	return destroy
+-- parents what a component returned to a target, the same way children are
+function Build.attach(target: Instance, result: any)
+	addChildren(makeCtx(target, Reactive.currentOwner()), result)
 end
 
 function Build.action(run: (instance: Instance) -> (), priority: number?): Action
@@ -292,7 +285,7 @@ end)
 Build.Ref = special(2, function(ctx, value)
 	Reactive.assign(value, ctx.instance)
 
-	ctx.bind():Add(function()
+	bindOf(ctx):Add(function()
 		Reactive.assign(value, nil)
 	end)
 end)
@@ -384,7 +377,7 @@ Build.Attribute = remember(function(name)
 		const instance = ctx.instance
 
 		if Reactive.isReadable(value) then
-			Reactive.within(ctx.bind(), Reactive.effect, function()
+			Reactive.within(bindOf(ctx), Reactive.effect, function()
 				instance:SetAttribute(name, Reactive.read(value))
 			end)
 		else

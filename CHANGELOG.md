@@ -3,13 +3,14 @@
 ## 0.3.1
 
 - `UReact` replaces the `UI` module that shipped in 0.3.0, so use `Laundry.UReact` from here on
-- `UReact` is a reactive UI library that combines automatic tracking and scopes into one design
-- Values are callable and track themselves, with `Computed`, `Effect`, `Observe`, `Batch`, `Untrack`, `Context`, `Root` and `Mount`
-- Scopes are hampers, so they can do everything a hamper can, and a running computed or effect owns what it makes
+- `UReact` is a reactive UI library with one way to do each thing: values you call like functions that track themselves, and scopes that are hampers
+- `Mount` gives back a scope, `Run` and `Inner` put work under one, and a running computed or effect owns what it makes
 - `New` and `Hydrate` with events, children, `Out`, `Ref`, `Hover`, `Press`, `Focus`, attributes and actions
-- `Show` and `Switch` with `Fallback` and `Exit`, `For` for lists, and `Map` and `MapPairs` for tables
+- `Show`, `Switch` and `For` with `Fallback` and `Exit`, `For` keyed by value, index or any function, and `Map` and `MapPairs` for tables
+- `On`, `After` and `Every` that clean up after themselves, and `Stats` for finding leaks
 - `Spring` and `Tween` built on `Spring` and `Tweenies`, and `Text` built on `TextRedux`
 - Laundry `State` works as an input everywhere
+- Dependency tracking is incremental, up to 4x faster with many watchers on one value and 2x faster to tear down
 
 ## 0.3.0
 

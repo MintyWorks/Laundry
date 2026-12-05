@@ -20,7 +20,7 @@ A utility library for Roblox projects. It bundles the small pieces most games en
 - `Emitter`: pooled part and `ParticleEmitter` bursts with spread, gravity, spin, scale and color over lifetime
 - `Animations`: named animation tracks with groups, fading, preloading and marker callbacks
 - `Colors`: Oklab `Lerp`, `Lighten`, `Darken` and `ColorSequence` sampling
-- `UReact`: a reactive UI library. Callable values that track themselves, scopes that are hampers, `New` with events, children and special keys, `Show`, `Switch`, `For`, `Map`, springs, tweens and per character text, all built on the rest of Laundry
+- `UReact`: a reactive UI library. Values that track themselves, scopes that are hampers, `New` with events, children and special keys, `Show`, `Switch` and `For` with exit times, springs, tweens, per character text and leak stats, all built on the rest of Laundry
 - Written in strict Luau
 
 ## Install

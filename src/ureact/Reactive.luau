@@ -16,15 +16,19 @@ type NodeData = {
 	value: any,
 	fn: ((...any) -> any)?,
 	state: number, -- 0 clean, 1 maybe stale, 2 stale
-	sources: { NodeData },
-	observers: { NodeData },
+	sources: { NodeData }?,
+	observers: { NodeData }?,
+	gets: { NodeData }?, -- read this run but not in the same place last run
+	matched: number, -- how many leading sources were read again in the same order
+	sourceSlots: { number }?, -- where this node sits in each source's observers
+	observerSlots: { number }?, -- where each observer has this node in its sources
 	equals: Equals?,
 	readonly: boolean,
 	running: boolean,
 	destroyed: boolean,
 	owner: Hamper.Hamper?,
 	parent: Frame?,
-	ctx: { [any]: any }?,
+	ctx: { [any]: any }?, -- only context frames have one, it is not set up front so a node stays at 16 fields
 }
 
 type ReadMethods<T> = {
@@ -59,23 +63,31 @@ local frame: Frame? = nil
 local batchDepth = 0
 local flushing = false
 
+-- live nodes by kind, source / computed / effect / frame
+const live = { 0, 0, 0, 0 }
+
 const Reactive = {}
 
 const function newNode(kind: number, fn: ((...any) -> any)?, value: any, equals: Equals?): NodeData
+	live[kind + 1] += 1
+
 	return setmetatable({
 		kind = kind,
 		value = value,
 		fn = fn,
 		state = 0,
-		sources = {},
-		observers = {},
+		sources = nil,
+		observers = nil,
+		gets = nil,
+		matched = 0,
+		sourceSlots = nil,
+		observerSlots = nil,
 		equals = equals,
 		readonly = false,
 		running = false,
 		destroyed = false,
 		owner = nil,
 		parent = frame,
-		ctx = nil,
 	}, NodeMeta) :: any
 end
 
@@ -121,19 +133,90 @@ const function same(node: NodeData, a: any, b: any): boolean
 	return a == b
 end
 
+-- links are two way and each side remembers its place on the other, so a link can be
+-- removed in one step however many things are watching the same source
+const function addLink(node: NodeData, source: NodeData, at: number)
+	const known = source.observers
+	const knownSlots = source.observerSlots
+	const obs: { NodeData } = known or {}
+	const slots: { number } = knownSlots or {}
+
+	if known == nil or knownSlots == nil then
+		source.observers = obs
+		source.observerSlots = slots
+	end
+
+	const place = #obs + 1
+	obs[place] = node
+	slots[place] = at
+	;(node.sourceSlots :: { number })[at] = place
+end
+
+const function removeLink(node: NodeData, at: number)
+	const sources = node.sources :: { NodeData }
+	const mine = node.sourceSlots :: { number }
+	const source = sources[at]
+	const obs = source.observers :: { NodeData }
+	const slots = source.observerSlots :: { number }
+	const place = mine[at]
+	const last = #obs
+
+	if place ~= last then
+		-- the last observer takes the gap and is told where it moved to
+		const moved = obs[last]
+		const movedAt = slots[last]
+		obs[place] = moved
+		slots[place] = movedAt
+		;(moved.sourceSlots :: { number })[movedAt] = place
+	end
+
+	obs[last] = nil
+	slots[last] = nil
+	sources[at] = nil
+	mine[at] = nil
+end
+
 const function unlink(node: NodeData)
 	const sources = node.sources
 
-	for i = 1, #sources do
-		const obs = sources[i].observers
-		const at = table.find(obs, node)
+	if sources == nil then
+		return
+	end
 
-		if at then
-			table.remove(obs, at)
+	for i = #sources, 1, -1 do
+		removeLink(node, i)
+	end
+end
+
+-- after a run: keep the links that are still read, drop the ones that are not, add new ones
+const function commit(node: NodeData, newGets: { NodeData }?, keep: number)
+	const existing = node.sources
+
+	if newGets == nil then
+		-- the usual case, it read the same things in the same order as last time
+		if existing == nil or #existing == keep then
+			return
 		end
 	end
 
-	table.clear(sources)
+	const sources: { NodeData } = existing or {}
+
+	if existing == nil then
+		node.sources = sources
+		node.sourceSlots = {}
+	end
+
+	for i = #sources, keep + 1, -1 do
+		removeLink(node, i)
+	end
+
+	if newGets then
+		for i = 1, #newGets do
+			const at = #sources + 1
+			sources[at] = newGets[i]
+			addLink(node, newGets[i], at)
+		end
+	end
 end
 
 const function stale(node: NodeData, state: number)
@@ -150,8 +233,10 @@ const function stale(node: NodeData, state: number)
 
 	const obs = node.observers
 
-	for i = 1, #obs do
-		stale(obs[i], 1)
+	if obs then
+		for i = 1, #obs do
+			stale(obs[i], 1)
+		end
 	end
 end
 
@@ -176,9 +261,22 @@ const function read(node: NodeData): any
 
 	const r = reader
 
-	if r and r ~= node and not table.find(r.sources, node) then
-		table.insert(r.sources, node)
-		table.insert(node.observers, r)
+	if r and r ~= node then
+		const found = r.gets
+
+		if found then
+			found[#found + 1] = node
+		else
+			const sources = r.sources
+			const at = r.matched + 1
+
+			if sources and sources[at] == node then
+				-- same thing in the same place as last run, nothing to link
+				r.matched = at
+			else
+				r.gets = { node }
+			end
+		end
 	end
 
 	return node.value
@@ -186,10 +284,11 @@ end
 
 const function update(node: NodeData)
 	cleanOwner(node)
-	unlink(node)
 
 	const prevReader, prevFrame = reader, frame
 	reader, frame = node, node
+	node.gets = nil
+	node.matched = 0
 	node.running = true
 	batchDepth += 1
 
@@ -198,6 +297,14 @@ const function update(node: NodeData)
 	batchDepth -= 1
 	node.running = false
 	reader, frame = prevReader, prevFrame
+
+	const newGets = node.gets
+	const sources = node.sources
+
+	if newGets or (sources and #sources ~= node.matched) then
+		commit(node, newGets, node.matched)
+		node.gets = nil
+	end
 
 	if not ok then
 		report(result)
@@ -208,8 +315,20 @@ const function update(node: NodeData)
 		if not same(node, old, result) then
 			const obs = node.observers
 
-			for i = 1, #obs do
-				obs[i].state = 2
+			if obs then
+				for i = 1, #obs do
+					const observer = obs[i]
+
+					-- whoever read this to trigger the refresh is about to see the new value anyway
+					if observer ~= prevReader then
+						-- a clean effect has to be queued or it would sit dirty and never run
+						if observer.state == 0 and observer.kind == 2 then
+							queue[#queue + 1] = observer
+						end
+
+						observer.state = 2
+					end
+				end
 			end
 		end
 	end
@@ -230,11 +349,13 @@ function Reactive._refresh(node: NodeData)
 	if node.state == 1 then
 		const sources = node.sources
 
-		for i = 1, #sources do
-			Reactive._refresh(sources[i])
+		if sources then
+			for i = 1, #sources do
+				Reactive._refresh(sources[i])
 
-			if node.state == 2 then
-				break
+				if node.state == 2 then
+					break
+				end
 			end
 		end
 	end
@@ -284,8 +405,10 @@ const function setValue(node: NodeData, value: any, force: boolean?)
 
 	const obs = node.observers
 
-	for i = 1, #obs do
-		stale(obs[i], 2)
+	if obs then
+		for i = 1, #obs do
+			stale(obs[i], 2)
+		end
 	end
 
 	flush()
@@ -297,6 +420,7 @@ const function destroyNode(node: NodeData)
 	end
 
 	node.destroyed = true
+	live[node.kind + 1] -= 1
 	unlink(node)
 	cleanOwner(node)
 end
@@ -326,6 +450,11 @@ const function adapt(state: any): NodeData
 	end)
 
 	return node
+end
+
+-- how many live nodes there are, for spotting leaks. includes the ones UReact makes itself
+function Reactive.stats(): { Values: number, Computeds: number, Effects: number, Scopes: number }
+	return { Values = live[1], Computeds = live[2], Effects = live[3], Scopes = live[4] }
 end
 
 function Reactive.isReadable(x: any): boolean

@@ -1,12 +1,13 @@
 # UReact
 
-UReact is Laundry's UI library. It takes the best parts of two libraries and makes them one design:
+UReact is Laundry's UI library. Think of it as what you get if [Fusion](https://elttob.uk/Fusion/0.3/tutorials/) and [Vide](https://centau.github.io/vide/) had a child: it keeps what each does best and drops the rest.
 
-- from [Vide](https://centau.github.io/vide/): reads are tracked automatically, values are callable, and you never list dependencies
-- from [Fusion](https://elttob.uk/Fusion/0.3/tutorials/): scopes that make lifetimes explicit, the special keys, and table helpers that reuse work
+- from Vide: values you call like functions, reads that track themselves, and ownership that just follows the code, so there is almost no ceremony
+- from Fusion: lifetimes you can hold in your hand (a scope), lists and tables that reuse work, the special keys, and `Hydrate`
 - from Laundry: a scope **is** a [Hamper](hamper.md), animation runs on [Tweenies](roblox.md) and `Spring`, text runs on [TextRedux](roblox.md), and Laundry `State` works as an input anywhere
+- new in UReact: one `For` that can key by anything, exit times on everything that leaves, `On`, `After` and `Every` that clean up after themselves, live leak stats, and an engine built so that big interfaces stay cheap
 
-There is one way to do each thing, and everything lives on one table.
+There is exactly one way to do each thing, and it all lives on one table.
 
 ```luau
 const UReact = Laundry.UReact
@@ -15,7 +16,7 @@ const UReact = Laundry.UReact
 ## A first look
 
 ```luau
-const destroy = UReact.Mount(function()
+const app = UReact.Mount(function()
 	const count = UReact.Value(0)
 
 	return UReact.New("TextButton")({
@@ -29,31 +30,95 @@ const destroy = UReact.Mount(function()
 	})
 end, playerGui.ScreenGui)
 
-destroy()
+app:Destroy()
 ```
 
-`Mount` runs your function, parents what it returns and gives you back one function that tears down everything it made. No connections to track and nothing to disconnect.
+`Mount` runs your function, parents what it returns and hands back a **scope**. Destroying the scope tears down everything the function made: instances, effects, connections. There is nothing else to track.
 
-Prefer to say exactly what owns what? Use a scope.
+## The one idea: everything belongs to something
+
+Whatever you create while something is running belongs to it, and goes away when it does. The things that can own are:
+
+- a **scope**, which `Mount` returns and `UReact.Scope()` makes
+- a **running computed or effect**, which owns what it made during that run and cleans it up before the next one
+
+That is the whole model. You never pass an owner around, and you never destroy individual things.
+
+```luau
+UReact.Effect(function()
+	const frame = UReact.New("Frame")({ Name = name() })
+
+	UReact.On(someSignal, function()
+		print("hi")
+	end)
+end)
+```
+
+Each time `name` changes, the old frame is destroyed, the old connection is disconnected, and new ones are made.
+
+### Scopes
+
+A scope is a Hamper you can run things in.
 
 ```luau
 const scope = UReact.Scope()
 
-const count = scope:Value(0)
+scope:Run(function()
+	-- everything made in here belongs to the scope
+	return buildSomething()
+end)
 
-scope:New("TextButton")({
-	Text = scope:Computed(function()
-		return `Clicked {count()} times`
-	end),
-	Activated = function()
-		count(count() + 1)
-	end,
-})
+scope:Add(function()
+	print("cleaned up")
+end)
 
 scope:Destroy()
 ```
 
-Both do the same job, and you can mix them freely.
+| Scope method | Does |
+| --- | --- |
+| `Run(fn, ...)` | runs a function, and everything it makes belongs to the scope, returns what the function returns |
+| `Inner()` | a new scope that is destroyed together with this one |
+| `Add`, `Connect`, `Delay`, `Spawn`, `Clean`, `Destroy`... | everything a [Hamper](hamper.md) does |
+
+Scopes only decide how long things live. Making things is always the same, inside or outside a scope.
+
+### On, After and Every
+
+They tie themselves to whatever is running, so you never disconnect or cancel them.
+
+```luau
+UReact.On(RunService.Heartbeat, function(dt)
+	step(dt)
+end)
+
+UReact.After(2, function()
+	print("two seconds later")
+end)
+
+UReact.Every(1, function()
+	print("every second")
+end)
+```
+
+`On` returns the connection and `After` and `Every` return the thread, in case you want them early.
+
+### Cleanup and context
+
+`UReact.Cleanup(x)` hands anything a Hamper takes (a function, connection, instance or object with `Destroy`) to whatever is running.
+
+A context hands a value down without passing it through every component. It reaches things built later too, like an effect that reruns or a `Show` that switches on.
+
+```luau
+const theme = UReact.Context("light")
+
+theme("dark", function()
+	print(theme())
+	UReact.Mount(app, gui)
+end)
+
+print(theme())
+```
 
 ## Values
 
@@ -84,7 +149,7 @@ UReact.Effect(function()
 end)
 ```
 
-There is no list of dependencies and no `use`. Whatever you read while a computed or effect runs is tracked.
+There is no list of dependencies. Whatever you read while a computed or effect runs is tracked.
 
 - A computed only reruns when something it read changed, and nothing downstream reruns if the result is equal to the last one
 - Updates are glitch free: something that depends on two values that both changed runs once, with both new values
@@ -118,101 +183,6 @@ UReact.Effect(function()
 end)
 
 health:Set(50)
-```
-
-## Ownership
-
-Everything you make belongs to something, and when that thing goes away so does everything it owns: instances are destroyed, effects stop, connections disconnect. Things that can own:
-
-- a **root**, made with `UReact.Mount` or `UReact.Root`
-- a **running computed or effect**, which owns what it made during that run and cleans it up before the next one
-- a **scope**
-
-```luau
-UReact.Effect(function()
-	const frame = UReact.New("Frame")({ Name = name() })
-
-	UReact.Cleanup(function()
-		print("before the next run, or when destroyed")
-	end)
-end)
-```
-
-Each time `name` changes, the old frame is destroyed and a new one is made. You never destroy anything yourself.
-
-`UReact.Cleanup` takes anything a Hamper takes: functions, connections, instances and objects with `Destroy`. `UReact.Root(fn)` returns the function that destroys everything, followed by whatever your function returned. `UReact.Mount(component, target)` is a root that also parents the result to the target, the same as children.
-
-### Scopes
-
-A scope is a root you hold on to. It is a Hamper, so it does everything a Hamper does as well.
-
-```luau
-const scope = UReact.Scope()
-
-scope:Connect(someSignal, function() end)
-scope:Delay(5, function() end)
-scope:Add(function()
-	print("cleaned up")
-end)
-
-scope:Destroy()
-```
-
-| Scope method | Does |
-| --- | --- |
-| `Value`, `Computed`, `Effect`, `Observe` | the same as on `UReact`, owned by the scope |
-| `New`, `Hydrate`, `Text` | the same, owned by the scope |
-| `Show`, `Switch`, `For`, `Map`, `MapPairs` | the same, owned by the scope |
-| `Tween`, `Spring` | the same, owned by the scope |
-| `Run(fn, ...)` | runs a function, and everything it makes is owned by the scope |
-| `Inner()` | a new scope that is destroyed with this one |
-| `Derive()` | a new independent scope |
-| `Clean()` | destroys everything it owns and stays usable |
-
-`Run` is how you put ordinary functions, like your own components, under a scope.
-
-```luau
-const function Card(title)
-	return UReact.New("Frame")({ Name = title })
-end
-
-const card = scope:Run(Card, "Shop")
-```
-
-### Your own scope methods
-
-Pass tables of functions to `UReact.Scope` to add methods. The first argument is always the scope.
-
-```luau
-const Components = {
-	Card = function(scope, props)
-		return scope:New("Frame")({
-			Name = props.Title,
-			BackgroundColor3 = Color3.fromRGB(30, 30, 30),
-		})
-	end,
-}
-
-const scope = UReact.Scope(Components)
-scope:Card({ Title = "Shop" })
-scope:Inner():Card({ Title = "Inventory" })
-```
-
-Inner and derived scopes have the same methods. A method can't reuse the name of a built in one.
-
-### Context
-
-A context hands a value down without passing it through every component. It reaches things that are built later too, like an effect that reruns or a `Show` that switches on.
-
-```luau
-const theme = UReact.Context("light")
-
-theme("dark", function()
-	print(theme())
-	UReact.Mount(app, gui)
-end)
-
-print(theme())
 ```
 
 ## Instances
@@ -290,9 +260,7 @@ UReact.New("TextBox")({
 })
 ```
 
-### Cleanup, both ways
-
-Instances made inside a root, scope or reactive function are destroyed with it. It works in reverse too: if you destroy an instance yourself, its bindings are released and stop running.
+It works in reverse too: if you destroy an instance yourself, its bindings are released and stop running.
 
 ## Control flow
 
@@ -350,25 +318,37 @@ UReact.New("Frame")({
 })
 ```
 
-By default an entry belongs to its value, so reordering the list moves the same instances around instead of rebuilding them, and the index readable updates. With `By = "Index"` an entry belongs to its position, and the item readable updates instead.
+What an entry belongs to is up to you, with the `By` option:
 
-| Option | What it does |
-| --- | --- |
-| `By` | `"Value"` (default) or `"Index"` |
-| `Exit` | seconds to keep a removed entry alive |
+| `By` | An entry belongs to | Updates when something changes |
+| --- | --- | --- |
+| `"Value"` (default) | the value itself | the index |
+| `"Index"` | its position | the item |
+| a function | whatever the function returns for an item and index | both |
 
-Entries are destroyed when they leave the list. Arrays come out in order. Values should be unique with `By = "Value"`, so use `By = "Index"` if they aren't.
+A function is the one to reach for when your list is rebuilt from scratch each time, like a snapshot from a server, but the entries have stable ids. Nothing is rebuilt and the readables just show the new data.
+
+```luau
+UReact.For(snapshot, buildRow, {
+	By = function(entry)
+		return entry.id
+	end,
+	Exit = 0.2,
+})
+```
+
+`Exit` keeps a removed entry alive for that many seconds. Entries are destroyed when they leave the list, and arrays come out in order. Values should be unique with `By = "Value"`.
 
 ### Map
 
 For when you want data out of a table instead of an instance list. Every entry has its own scope and reruns by itself when something it reads changes, and entries that stay the same are reused.
 
 ```luau
-const labels = scope:Map(names, function(name)
+const labels = UReact.Map(names, function(name)
 	return UReact.New("TextLabel")({ Text = name })
 end)
 
-const byId = scope:MapPairs(players, function(key, player)
+const byId = UReact.MapPairs(players, function(key, player)
 	return player.UserId, player.Name
 end)
 ```
@@ -403,23 +383,12 @@ Options are the same as [Tweenies](roblox.md), or a `TweenInfo`, and can be reac
 
 Both return a readable like any other, so they go straight into a property.
 
-```luau
-const hovered = scope:Value(false)
-
-scope:New("TextButton")({
-	[UReact.Hover] = hovered,
-	BackgroundTransparency = scope:Tween(scope:Computed(function()
-		return if hovered() then 0 else 0.5
-	end), { Time = 0.15, Easing = "QuadOut" }),
-})
-```
-
 ## Text
 
 `UReact.Text(props)` makes a frame with [TextRedux](roblox.md) in it, so every character is its own label. The text properties use the names you know from a `TextLabel`, can be reactive, and everything else goes to the frame.
 
 ```luau
-const frame = scope:Text({
+const frame = UReact.Text({
 	Text = message,
 	TextSize = 28,
 	TextColor3 = Color3.new(1, 0.8, 0.2),
@@ -482,27 +451,39 @@ UReact.Mount(function()
 end, gui)
 ```
 
-Everything `Button` makes belongs to whatever called it, so cleanup follows the tree without any extra work. When you want the Fusion habit of calling components as `scope:Button(...)`, pass them as scope methods.
+Everything `Button` makes belongs to whatever called it, so cleanup follows the tree without any extra work.
 
-## Coming from Fusion or Vide
+## Finding leaks
 
-| If you know | UReact |
-| --- | --- |
-| Fusion `scope:Value`, Vide `source` | `UReact.Value`, `scope:Value` |
-| Fusion `scope:Computed(function(use)`, Vide `derive` | `UReact.Computed(function()`, no `use` |
-| Fusion `scope:Observer` | `UReact.Observe`, `value:Observe` |
-| Fusion `scope:New`, Vide `create` | `UReact.New` |
-| Fusion `scope:Hydrate` | `UReact.Hydrate` |
-| Fusion `peek`, Vide `read` | `UReact.Peek`, `UReact.Read` |
-| Vide `effect`, `batch`, `untrack`, `cleanup`, `context`, `root`, `mount` | the same names on `UReact`, capitalized |
-| Vide `show`, `switch` | `UReact.Show`, `UReact.Switch`, with `Fallback` and `Exit` |
-| Vide `indexes`, `values` | `UReact.For`, with `By = "Index"` for `indexes` |
-| Fusion `ForValues`, `ForPairs` | `UReact.Map`, `UReact.MapPairs` |
-| Fusion `OnEvent`, `OnChange`, `Out`, `Children`, attribute keys | the same names on `UReact` |
-| Vide `action`, `changed` | `UReact.Action`, `UReact.Changed` |
-| Fusion `Tween`, `Spring`, Vide `spring` | `UReact.Tween`, `UReact.Spring` |
+`UReact.Stats()` says how many reactive things are alive right now.
 
-The things that went away are on purpose. There is no `use` since reads track themselves, and no scope argument on computeds since a running computed already owns what it makes.
+```luau
+const before = UReact.Stats()
+
+const app = UReact.Mount(buildMenu, gui)
+app:Destroy()
+
+print(UReact.Stats().Effects - before.Effects) -- 0
+```
+
+It counts `Values`, `Computeds`, `Effects` and `Scopes`, including the ones UReact makes for itself. After you destroy something, the numbers should be back to where they were. If they aren't, something outlived its owner.
+
+## Speed
+
+The engine tracks dependencies incrementally. When something reruns and reads the same things in the same order, which is almost always, nothing is relinked. Links between a value and the things watching it can be removed in one step, so tearing down a big interface that all reads one theme value is cheap, and nodes only allocate what they actually use.
+
+These are the numbers from the engine's benchmarks (best of 9 runs under the plain Luau interpreter, so look at the ratios, not the milliseconds). They compare the final engine to UReact's own first draft, not to Fusion or Vide.
+
+| Workload | First draft | Now | |
+| --- | --- | --- | --- |
+| 10k effects over 100 values, 500k reruns | 381 ms | 390 ms | same |
+| 1 value watched by 5k effects, 100 updates | 995 ms | 218 ms | 4.6x faster |
+| a chain of 1500 computeds, 150 updates | 126 ms | 111 ms | 1.1x faster |
+| 2k effects whose dependency flips, 50 flips | 149 ms | 85 ms | 1.7x faster |
+| create and destroy 20k nodes watching one value | 209 ms | 86 ms | 2.4x faster |
+| one effect reading 20 values, 30k reruns | 194 ms | 144 ms | 1.3x faster |
+
+Steady work, where nothing changes shape, costs the same as before. The gains are where it used to hurt: lots of things watching one value, dependencies that change, and teardown.
 
 ## Types
 

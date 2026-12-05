@@ -8,7 +8,7 @@ export type ShowOptions = {
 }
 
 export type ForOptions = {
-	By: string?,
+	By: ("Value" | "Index" | (item: any, index: any) -> any)?,
 	Exit: number?,
 }
 
@@ -123,12 +123,13 @@ const function each(data: any, visit: (key: any, value: any) -> ())
 	end
 end
 
--- one item per value by default, or per index with By = "Index"
+-- one item per value by default, per index with By = "Index", or per whatever a function says
 function Dynamic.forEach(source: any, builder: (item: any, index: any) -> any, options: ForOptions?): any
-	const by = if options and options.By then options.By else "Value"
+	const by: any = if options and options.By then options.By else "Value"
+	const byFn: ((item: any, index: any) -> any)? = if type(by) == "function" then by else nil
 
-	if by ~= "Value" and by ~= "Index" then
-		error(`For can be By = "Value" or By = "Index", not {by}`, 3)
+	if byFn == nil and by ~= "Value" and by ~= "Index" then
+		error(`For can be By = "Value", By = "Index" or a function, not {tostring(by)}`, 3)
 	end
 
 	const byIndex = by == "Index"
@@ -144,7 +145,7 @@ function Dynamic.forEach(source: any, builder: (item: any, index: any) -> any, o
 		const seen: { [any]: boolean } = {}
 
 		each(data, function(index, value)
-			const id = if byIndex then index else value
+			const id = if byFn then byFn(value, index) elseif byIndex then index else value
 
 			if seen[id] then
 				return
@@ -156,7 +157,10 @@ function Dynamic.forEach(source: any, builder: (item: any, index: any) -> any, o
 
 			if entry then
 				-- whichever of the two is not the id is what moves under an existing entry
-				if byIndex then
+				if byFn then
+					Reactive.set(entry.item, value)
+					Reactive.set(entry.position, index)
+				elseif byIndex then
 					Reactive.set(entry.item, value)
 				else
 					Reactive.set(entry.position, index)
