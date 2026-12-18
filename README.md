@@ -11,6 +11,7 @@ A utility library for Roblox projects. It bundles the small pieces most games en
 - `Timing`: `After`, `Every`, `Debounce` and `Throttle` with cancel support
 - `Cooldown` and `RateLimiter`: per key cooldowns and token buckets for abilities and remotes
 - `Spring`: critically, under and over damped springs for numbers and vectors
+- `Controllers`: a module loader. Loads ModuleScripts as controllers, finds them by name, path or alias, and calls a method on all of them with `CallMethod` or `SpawnMethod`. `Use` covers controllers that need each other
 - `Pool`, `Queue` and `Tables` utilities
 - `Easing`, `Maths` and `Strings`: easing curves (including `Bezier`), lerp/remap/damp style maths and string formatting like `Commas`, `Abbreviate` and `Time`
 - `Players`: `OnPlayer`, `OnCharacter` and `OnPlayerCharacter` that hand you a hamper that cleans itself when the player or character goes away
@@ -27,7 +28,7 @@ A utility library for Roblox projects. It bundles the small pieces most games en
 
 ```toml
 [dependencies]
-Laundry = "mintyworks/laundry@0.3.1"
+Laundry = "mintyworks/laundry@0.3.2"
 ```
 
 Check Releases for rbxm build

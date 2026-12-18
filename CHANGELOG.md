@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2
+
+- Added `Controllers`, a module loader modeled on YuriYves/luau-controllers
+- `New` loads ModuleScripts (folders are searched, modules with children load their own) and registers each one by name and by every tail of its path, so lookups never search at runtime
+- `GetController` finds one by name (`Input`), path (`Combat/Input`) or alias (`@Data`), and errors on a name that more than one controller has
+- `Alias` maps a short name to a path like `ReplicatedStorage/Game/Systems/Combat`
+- `Use` is `GetController` for controllers that need each other, it hands back a stand in that forwards once the controller has loaded
+- `CallMethod` runs a method on every controller in order and stops at the first error, `SpawnMethod` gives each controller its own thread
+- A controller that errors while loading is warned about and skipped, the rest keep loading
+
 ## 0.3.1
 
 - `UReact` replaces the `UI` module that shipped in 0.3.0, so use `Laundry.UReact` from here on

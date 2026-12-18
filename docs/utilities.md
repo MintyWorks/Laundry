@@ -147,6 +147,51 @@ queue:Size()
 queue:ToArray()
 ```
 
+## Controllers
+
+A module loader. It loads ModuleScripts as controllers, lets them find each other, and calls a method on all of them at once.
+
+```luau
+-- main script
+const Controllers = Laundry.Controllers
+Controllers.New(script:GetChildren())
+Controllers:CallMethod("Hello")
+```
+
+```luau
+-- inside a controller
+const Controllers = Laundry.Controllers
+
+const input = Controllers:GetController("Input")
+const combatInput = Controllers:GetController("Combat/Input")
+
+const object = {}
+
+Controllers.New(script:GetChildren())
+
+function object:Hello()
+	print("hello")
+end
+
+return object
+```
+
+`New` takes a list of instances, loads every ModuleScript in it (folders are searched, a module's own children are left for that module to load) and registers each one under its name and under every tail of its path, so `Sword`, `Combat/Sword` and `Game/Combat/Sword` all work. When two controllers share a name the name errors, so use a longer path for those.
+
+```luau
+Controllers.Alias({
+	Combat = "ReplicatedStorage/Game/Systems/Combat",
+	Data = "ServerScriptService/Core/Data/Main",
+})
+
+const data = Controllers:GetController("@Data")
+const sword = Controllers:Use("@Combat/Sword")
+```
+
+`GetController` loads the controller first if it hasn't been yet, and errors if it is in the middle of loading. When two controllers need each other, one of them has to use `Use` instead. `Use` gives back a stand in that forwards to the controller once it has finished loading, so only touch it after loading is done.
+
+`CallMethod(name, ...)` calls `name` on every controller that has it, in load order, and stops if one errors. `SpawnMethod(name, ...)` gives each one its own thread so a yield or an error in one doesn't touch the others. A controller that errors while loading is warned about and skipped.
+
 ## Tables
 
 `DeepCopy`, `DeepFreeze`, `DeepEquals`, `Merge`, `DeepMerge`, `Keys`, `Values`, `Count`, `Map`, `Filter`, `Reduce`, `Find`, `Reverse`, `Shuffle`, `Sample`, `Chunk` and `Flatten`.

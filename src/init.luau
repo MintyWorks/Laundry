@@ -1,5 +1,6 @@
 --!strict
 
+const Controllers = require("@self/Controllers")
 const Cooldown = require("@self/Cooldown")
 const Easing = require("@self/Easing")
 const Hamper = require("@self/Hamper")
@@ -62,6 +63,7 @@ export type UReactForOptions = UReact.ForOptions
 return {
 	Animations = Animations,
 	Colors = Colors,
+	Controllers = Controllers,
 	Cooldown = Cooldown,
 	Easing = Easing,
 	Emitter = Emitter,
